@@ -279,6 +279,33 @@ public class AccountStore {
                 .update();
     }
 
+    // ------------------------------------------------------------------ attribution
+
+    /** Keeps the first attribution an account gets; later signups with the same email do not overwrite it. */
+    public void recordAttribution(String accountId, Attribution a) {
+        if (a == null || a.isEmpty() || findAttribution(accountId).isPresent()) return;
+        try {
+            jdbc.sql("""
+                            INSERT INTO hub_account_attribution (account_id, utm_source, utm_medium, utm_campaign, utm_term, utm_content,
+                                                                 li_fat_id, visitor_id, landing_url, referrer, captured_at)
+                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""")
+                    .params(accountId, a.utmSource(), a.utmMedium(), a.utmCampaign(), a.utmTerm(), a.utmContent(),
+                            a.liFatId(), a.visitorId(), a.landingUrl(), a.referrer(), ts(Instant.now()))
+                    .update();
+        } catch (org.springframework.dao.DuplicateKeyException ignored) {
+            // a concurrent signup for the same account stored its attribution first; first one wins
+        }
+    }
+
+    public Optional<Attribution> findAttribution(String accountId) {
+        return jdbc.sql("SELECT * FROM hub_account_attribution WHERE account_id = ?").param(accountId)
+                .query((rs, rowNum) -> new Attribution(rs.getString("utm_source"), rs.getString("utm_medium"),
+                        rs.getString("utm_campaign"), rs.getString("utm_term"), rs.getString("utm_content"),
+                        rs.getString("li_fat_id"), rs.getString("visitor_id"), rs.getString("landing_url"),
+                        rs.getString("referrer")))
+                .optional();
+    }
+
     public boolean hasLeadEvent(String accountId, String event) {
         return jdbc.sql("SELECT COUNT(*) FROM hub_lead_events WHERE account_id = ? AND event = ?")
                 .params(accountId, event).query(Long.class).single() > 0;

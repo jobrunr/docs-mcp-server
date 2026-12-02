@@ -71,7 +71,8 @@ public class AccountController {
         this.properties = properties;
     }
 
-    public record SignupRequest(String name, String email, String company, String role, String useCase) {
+    public record SignupRequest(String name, String email, String company, String role, String useCase,
+                                Map<String, String> attribution) {
     }
 
     public record SignInRequest(String email) {
@@ -97,6 +98,7 @@ public class AccountController {
             if (!allowLink(email, exchange)) return tooManyRequests();
             Optional<Account> existing = store.findByEmail(email);
             Account account = existing.orElseGet(() -> store.create(email, name, company, trim(request.role(), 200), trim(request.useCase(), 1000)));
+            if (account.verifiedAt() == null) recordAttribution(account, request.attribution());
             return sendLink(account, account.verifiedAt() == null);
         });
     }
@@ -238,6 +240,15 @@ public class AccountController {
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", "We could not send the email. Please try again in a few minutes."));
         }
         return ResponseEntity.ok(Map.of("status", "check-your-inbox"));
+    }
+
+    /** Attribution is for marketing only: a bad or failing write must never block a signup. */
+    private void recordAttribution(Account account, Map<String, String> raw) {
+        try {
+            store.recordAttribution(account.id(), Attribution.from(raw));
+        } catch (RuntimeException e) {
+            log.warn("Could not store signup attribution for {}: {}", account.emailDomain(), e.toString());
+        }
     }
 
     private static ResponseEntity<Map<String, Object>> mailNotConfigured() {

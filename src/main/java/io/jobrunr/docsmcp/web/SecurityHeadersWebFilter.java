@@ -17,16 +17,19 @@ import java.net.URI;
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class SecurityHeadersWebFilter implements WebFilter {
 
+    // The pages load two measurement scripts through /track.js (no inline scripts): the LinkedIn Insight Tag
+    // (snap.licdn.com, reports to px.ads.linkedin.com) and the jobrunr.io attribution pixel (ping.jobrunr.io).
+    private static final String MEASUREMENT = "https://ping.jobrunr.io https://px.ads.linkedin.com https://px4.ads.linkedin.com https://www.linkedin.com";
     private static final String CONTENT_SECURITY_POLICY = String.join("; ",
             "default-src 'self'",
             "base-uri 'none'",
             "object-src 'none'",
             "frame-ancestors 'none'",
             "form-action 'self'",
-            "script-src 'self'",
+            "script-src 'self' https://snap.licdn.com https://ping.jobrunr.io",
             "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-            "img-src 'self' data:",
-            "connect-src 'self'",
+            "img-src 'self' data: " + MEASUREMENT,
+            "connect-src 'self' " + MEASUREMENT,
             "font-src 'self' https://fonts.gstatic.com");
     private final boolean publicHttps;
 
