@@ -2,6 +2,7 @@ package io.jobrunr.docsmcp.hub;
 
 import io.jobrunr.docsmcp.hub.account.Account;
 import io.jobrunr.docsmcp.hub.account.AccountStore;
+import io.jobrunr.docsmcp.hub.account.Attribution;
 import io.jobrunr.docsmcp.hub.account.Mailer;
 import io.jobrunr.docsmcp.hub.connector.ConnectorHub;
 import io.jobrunr.docsmcp.logging.QueryLogClient;
@@ -258,6 +259,35 @@ class OpsHubIntegrationTest {
     }
 
     @Test
+    void aSignupStoresWhereThePersonCameFromAndASecondSignupDoesNotOverwriteIt() {
+        String email = "ads" + System.nanoTime() + "@acme.io";
+        client.post().uri("/api/signup").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("name", "Jane", "email", email, "company", "Acme", "attribution", Map.of(
+                        "utm_source", "linkedin", "utm_medium", "paid-social", "utm_campaign", "mcp-ops-2026-12",
+                        "utm_term", "exp-015", "utm_content", "a8-two-lines", "visitor_id", "abcdef123456",
+                        "landing_url", "https://mcp.jobrunr.io/?utm_source=linkedin#ignored")))
+                .exchange().expectStatus().isOk();
+        String accountId = store.findByEmail(email).orElseThrow().id();
+        Attribution first = store.findAttribution(accountId).orElseThrow();
+        assertThat(first.utmContent()).isEqualTo("a8-two-lines");
+        assertThat(first.visitorId()).isEqualTo("abcdef123456");
+        assertThat(first.landingUrl()).isEqualTo("https://mcp.jobrunr.io/?utm_source=linkedin");
+
+        // a later signup with the same email (an unverified account) keeps the first touch
+        store.recordAttribution(accountId, Attribution.from(Map.of("utm_source", "newsletter")));
+        assertThat(store.findAttribution(accountId).orElseThrow().utmSource()).isEqualTo("linkedin");
+    }
+
+    @Test
+    void aSignupWithoutAttributionStillWorks() {
+        String email = "plain" + System.nanoTime() + "@acme.io";
+        client.post().uri("/api/signup").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(Map.of("name", "Jane", "email", email, "company", "Acme", "attribution", Map.of("referrer", "not a url")))
+                .exchange().expectStatus().isOk();
+        assertThat(store.findAttribution(store.findByEmail(email).orElseThrow().id())).isEmpty();
+    }
+
+    @Test
     void accountPagesLoadExternalScriptsUnderTheCsp() {
         client.get().uri("/signup").exchange().expectStatus().isOk()
                 .expectHeader().value("Content-Security-Policy",
@@ -267,6 +297,14 @@ class OpsHubIntegrationTest {
                 .expectBody(String.class).value(script -> assertThat(script).contains("signup-form"));
         client.get().uri("/account.js").exchange().expectStatus().isOk();
         client.get().uri("/verify.js").exchange().expectStatus().isOk();
+        client.get().uri("/track.js").exchange().expectStatus().isOk()
+                .expectBody(String.class).value(script -> assertThat(script).contains("6774980", "30929940", "jrMcpAttribution"));
+        client.get().uri("/signup").exchange()
+                .expectHeader().value("Content-Security-Policy", csp -> assertThat(csp)
+                        .contains("script-src 'self' https://snap.licdn.com https://ping.jobrunr.io", "https://px.ads.linkedin.com"))
+                .expectBody(String.class).value(html -> assertThat(html).contains("<script defer src=\"/track.js\" data-code-events></script>"));
+        client.get().uri("/verify").exchange().expectBody(String.class)
+                .value(html -> assertThat(html).doesNotContain("track.js")); // the sign-in secret is in this page's URL
     }
 
     @Test

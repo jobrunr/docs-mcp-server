@@ -19,6 +19,22 @@ CREATE TABLE IF NOT EXISTS hub_accounts (
 ALTER TABLE hub_accounts ADD COLUMN IF NOT EXISTS is_pro BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE hub_accounts ADD COLUMN IF NOT EXISTS pro_multi_cluster_seen BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Where a signup came from (UTM tags, LinkedIn click id, landing page, referrer, jobrunr.io pixel visitor id).
+-- One row per account, written by the signup that created it.
+CREATE TABLE IF NOT EXISTS hub_account_attribution (
+    account_id   VARCHAR(36)   PRIMARY KEY,
+    utm_source   VARCHAR(200),
+    utm_medium   VARCHAR(200),
+    utm_campaign VARCHAR(200),
+    utm_term     VARCHAR(200),
+    utm_content  VARCHAR(200),
+    li_fat_id    VARCHAR(500),
+    visitor_id   VARCHAR(64),
+    landing_url  VARCHAR(1000),
+    referrer     VARCHAR(1000),
+    captured_at  TIMESTAMP     NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS hub_tokens (
     id           VARCHAR(36)  PRIMARY KEY,
     account_id   VARCHAR(36)  NOT NULL,

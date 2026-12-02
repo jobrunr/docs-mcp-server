@@ -40,7 +40,9 @@
     if (!data.name || !data.email || !data.company) { showError("signup-error", "Please fill in your name, work email and company."); return; }
     $("signup-submit").disabled = true;
     try {
-      await post("/api/signup", data);
+      const attribution = window.jrMcpAttribution ? window.jrMcpAttribution() : {};
+      await post("/api/signup", { ...data, attribution });
+      if (window.jrMcpTrackSignup) window.jrMcpTrackSignup();
       lastFlow = "signup";
       $("sent-prefix").textContent = "We sent a confirmation link to";
       $("sent-to").textContent = data.email;

@@ -3,6 +3,7 @@ package io.jobrunr.docsmcp.hub.leads;
 import io.jobrunr.docsmcp.hub.HubProperties;
 import io.jobrunr.docsmcp.hub.account.Account;
 import io.jobrunr.docsmcp.hub.account.AccountStore;
+import io.jobrunr.docsmcp.hub.account.Attribution;
 import io.jobrunr.docsmcp.logging.QueryLogClient;
 import io.jobrunr.docsmcp.logging.QueryLogEntry;
 import org.slf4j.Logger;
@@ -72,7 +73,8 @@ public class LeadEvents {
             throw e;
         }
         log.info("Lead event {} for {} ({})", event, account.emailDomain(), detail);
-        logToAttribution(account, event, detail, clientIp);
+        Map<String, Object> attribution = VERIFIED.equals(event) ? attribution(account) : Map.of();
+        logToAttribution(account, event, detail, clientIp, attribution);
         if (webhookUrl == null || webhookUrl.isBlank()) return;
 
         Map<String, Object> body = new LinkedHashMap<>();
@@ -85,6 +87,7 @@ public class LeadEvents {
         body.put("detail", detail);
         body.put("source", "mcp-ops");
         body.put("submitted_at", Instant.now().toString());
+        body.putAll(attribution);
         webClient.post().uri(webhookUrl).bodyValue(body)
                 .retrieve().toBodilessEntity()
                 .timeout(Duration.ofSeconds(10))
@@ -112,11 +115,22 @@ public class LeadEvents {
         lastRepeatEvent.remove(key);
     }
 
-    private void logToAttribution(Account account, String event, String detail, String clientIp) {
+    /** The signup's UTM tags, landing page and pixel visitor id; empty when the page sent none or the lookup fails. */
+    private Map<String, Object> attribution(Account account) {
+        try {
+            return store.findAttribution(account.id()).map(Attribution::toMap).orElse(Map.of());
+        } catch (RuntimeException e) {
+            log.warn("Could not read signup attribution for {}: {}", account.emailDomain(), e.toString());
+            return Map.of();
+        }
+    }
+
+    private void logToAttribution(Account account, String event, String detail, String clientIp, Map<String, Object> attribution) {
         try {
             Map<String, Object> arguments = new LinkedHashMap<>();
             arguments.put("detail", detail != null && detail.length() > 200 ? detail.substring(0, 200) : detail);
             if (VERIFIED.equals(event)) arguments.put("role", account.role());
+            arguments.putAll(attribution);
             queryLogClient.fireAndForget(QueryLogEntry.forAccount(QueryLogEntry.SOURCE_HUB, "hub_" + event, account, arguments,
                     null, true, null, 0, clientIp, null, serverVersion));
         } catch (Exception e) {
